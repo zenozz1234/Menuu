@@ -1,0 +1,156 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>สั่งของออนไลน์</title>
+<meta name="claude:search" content="ระบบสั่งออเดอร์ภาษาไทย คนสั่งเลือกสินค้าและดูสถานะ คนรับออเดอร์เปลี่ยนสถานะและแก้รายการสินค้า Online order form with a staff order queue.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;700&display=swap">
+<style>
+/* one column: product list, cart, history; staff: queue then menu editor */
+:root{--bg:#f3f6f5;--card:#fff;--fg:#14211e;--mute:#5a6b66;--line:#d5dfdc;--acc:#0b6b57;--onacc:#fff;--warn:#9a5b00;--bad:#a8322a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1614;--card:#18221f;--fg:#e6efec;--mute:#9db0aa;--line:#2c3a36;--acc:#57c7ac;--onacc:#06231c;--warn:#f0b357;--bad:#ff8b80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1614;--card:#18221f;--fg:#e6efec;--mute:#9db0aa;--line:#2c3a36;--acc:#57c7ac;--onacc:#06231c;--warn:#f0b357;--bad:#ff8b80;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 Anuphan,system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:24px;margin:0 0 12px}h2{font-size:17px;margin:24px 0 8px}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:8px 14px;min-height:42px;box-sizing:border-box}
+input{width:100%;min-width:0}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:700}
+.tabs{display:flex;gap:8px}.tabs button{flex:1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.item{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.item>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.qty{min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.order{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;overflow-wrap:anywhere}
+.st{font-weight:700;color:var(--acc)}.st.new{color:var(--warn)}.st.rejected{color:var(--bad)}
+.mute{color:var(--mute);font-size:14px}.stack{display:grid;gap:8px}
+.edit{display:grid;grid-template-columns:minmax(0,1fr) 90px auto;gap:8px}
+</style>
+<main>
+<h1>สั่งของออนไลน์</h1>
+<div class="tabs" id="tabs" hidden><button id="tabC">คนสั่งของ</button><button id="tabS">คนรับออเดอร์</button></div>
+<p class="mute" id="msg" role="status">กำลังโหลด…</p>
+<section id="customer">
+  <h2>เลือกสินค้า</h2><div id="menu"></div>
+  <div class="stack" style="margin-top:12px">
+    <input id="name" placeholder="ชื่อผู้สั่ง" maxlength="60" aria-label="ชื่อผู้สั่ง">
+    <input id="note" placeholder="หมายเหตุ / ที่ส่ง / เบอร์ติดต่อ" maxlength="300" aria-label="หมายเหตุ">
+    <button class="pri" id="send" disabled>ส่งออเดอร์</button>
+  </div>
+  <h2>ออเดอร์ของฉัน</h2><div id="mine"></div>
+</section>
+<section id="staff" hidden>
+  <h2 id="qh">ออเดอร์ที่เข้ามา</h2><div id="queue"></div>
+  <h2>สินค้าและราคา</h2>
+  <button id="editBtn">แก้ไขรายการสินค้า</button>
+  <div id="editor" class="stack" hidden><div id="rows" class="stack"></div>
+    <div class="row"><button id="addRow">+ เพิ่มสินค้า</button><button class="pri" id="saveMenu">บันทึก</button><button id="cancel">ยกเลิก</button></div>
+  </div>
+</section>
+</main>
+<script>
+(async()=>{
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const btn=(x,f,c)=>{const b=el('button',c,x);b.onclick=f;return b};
+const say=t=>$('msg').textContent=t;
+const baht=n=>Number(n).toLocaleString('th-TH')+' ฿';
+const when=t=>new Date(t).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const ST={new:'รอรับออเดอร์',doing:'กำลังเตรียม',done:'เสร็จแล้ว',rejected:'ปฏิเสธ'};
+let products=[],cart={},mine=null,all=[],status={},busy=false,staff=false;
+
+const db=await claude.use('db'),user=await claude.use('user');
+const uid=user&&await user.id();
+if(!db||!uid){say('ใช้งานระบบไม่ได้ในมุมมองนี้ กรุณาเข้าสู่ระบบ Claude แล้วเปิดลิงก์อีกครั้ง');return}
+staff=await user.canEdit();
+say('');
+
+function show(s){$('staff').hidden=!s;$('customer').hidden=s;$('tabS').className=s?'pri':'';$('tabC').className=s?'':'pri'}
+if(staff){$('tabs').hidden=false;$('tabC').onclick=()=>show(false);$('tabS').onclick=()=>show(true);show(true)}
+
+const total=()=>products.reduce((s,p)=>s+p.price*(cart[p.id]||0),0);
+function sendState(){const t=total(),n=products.some(p=>cart[p.id]);$('send').disabled=busy||!n||mine===null;$('send').textContent=n?'ส่งออเดอร์ · '+baht(t):'ส่งออเดอร์'}
+function renderMenu(){
+  const box=$('menu');box.replaceChildren();
+  if(!products.length)box.append(el('p','mute','ยังไม่มีสินค้า'));
+  for(const p of products){
+    const r=el('div','item'),q=el('span','qty',cart[p.id]||0);
+    const set=d=>{cart[p.id]=Math.max(0,Math.min(99,(cart[p.id]||0)+d));q.textContent=cart[p.id];sendState()};
+    const minus=btn('−',()=>set(-1)),plus=btn('+',()=>set(1));
+    minus.ariaLabel='ลด '+p.name;plus.ariaLabel='เพิ่ม '+p.name;
+    r.append(el('span','',p.name+' · '+baht(p.price)),minus,q,plus);box.append(r);
+  }
+  sendState();
+}
+function card(o){
+  const s=status[o.id]||'new',c=el('div','order');
+  c.append(el('div','st '+s,ST[s]||ST.new));
+  for(const i of o.items||[])c.append(el('div','',i.name+' × '+i.qty+' = '+baht(i.price*i.qty)));
+  c.append(el('strong','','รวม '+baht(o.total)));
+  if(o.note)c.append(el('div','',o.note));
+  c.append(el('div','mute',when(o.at)));
+  return c;
+}
+function renderOrders(){
+  const m=$('mine');m.replaceChildren();
+  const list=[...(mine||[])].reverse();
+  if(!list.length)m.append(el('p','mute','ยังไม่มีออเดอร์'));
+  list.forEach(o=>m.append(card(o)));
+  if(!staff)return;
+  const q=$('queue');q.replaceChildren();
+  const rank={new:0,doing:1,done:2,rejected:2};
+  const sorted=[...all].sort((a,b)=>rank[status[a.id]||'new']-rank[status[b.id]||'new']||b.at-a.at);
+  $('qh').textContent='ออเดอร์ที่เข้ามา (ใหม่ '+all.filter(o=>!status[o.id]).length+')';
+  if(!sorted.length)q.append(el('p','mute','ยังไม่มีออเดอร์ เมื่อมีคนสั่งจะขึ้นที่นี่ทันที'));
+  for(const o of sorted){
+    const c=card(o),s=status[o.id]||'new',acts=el('div','row');
+    c.prepend(el('strong','',o.name));
+    const go=(label,v,cls)=>acts.append(btn(label,async e=>{e.target.disabled=true;
+      try{await db.doc('status/'+o.id).set({s:v})}catch(_){say('เปลี่ยนสถานะไม่สำเร็จ ลองอีกครั้ง');e.target.disabled=false}},cls));
+    if(s==='new'){go('รับออเดอร์','doing','pri');go('ปฏิเสธ','rejected')}
+    if(s==='doing')go('เสร็จแล้ว','done','pri');
+    c.append(acts);q.append(c);
+  }
+}
+const fail=()=>say('โหลดข้อมูลไม่สำเร็จ กรุณาเปิดหน้าใหม่');
+db.doc('menu/main').onSnapshot(s=>{products=s.exists?s.data().items||[]:[];renderMenu()},fail);
+db.collection('status').onSnapshot(s=>{status={};s.docs.forEach(d=>status[d.id]=d.data().s);renderOrders()},fail);
+db.doc('orders/'+uid).onSnapshot(s=>{
+  if(!s.exists&&s.metadata.fromCache)return;
+  mine=s.exists?[...s.data().list]:[];
+  if(s.exists&&!$('name').value)$('name').value=s.data().name||'';
+  renderOrders();sendState();
+},fail);
+if(staff)db.collection('orders').onSnapshot(s=>{
+  all=s.docs.flatMap(d=>(d.data().list||[]).map(o=>({...o,name:d.data().name})));renderOrders()},fail);
+
+$('send').onclick=async()=>{
+  const name=$('name').value.trim();
+  if(!name){say('กรุณาใส่ชื่อผู้สั่ง');$('name').focus();return}
+  const items=products.filter(p=>cart[p.id]).map(p=>({name:p.name,price:p.price,qty:cart[p.id]}));
+  const o={id:rid(),items,total:total(),note:$('note').value.trim(),at:Date.now()};
+  busy=true;sendState();say('กำลังส่ง…');
+  try{
+    await db.doc('orders/'+uid).set({name,list:[...mine,o].slice(-50)});
+    cart={};$('note').value='';renderMenu();say('ส่งออเดอร์แล้ว ดูสถานะได้ด้านล่าง');
+  }catch(_){say('ส่งไม่สำเร็จ บัญชีนี้อาจมีสิทธิ์แค่ดู ให้เจ้าของร้านเชิญเป็น Contributor')}
+  busy=false;sendState();
+};
+
+function addRow(p){
+  const r=el('div','edit'),n=el('input'),v=el('input');
+  r.dataset.id=p.id;n.value=p.name;n.placeholder='ชื่อสินค้า';n.ariaLabel='ชื่อสินค้า';n.maxLength=80;
+  v.type='number';v.min=0;v.value=p.price;v.placeholder='ราคา';v.ariaLabel='ราคา';
+  r.append(n,v,btn('ลบ',()=>r.remove()));$('rows').append(r);
+}
+const toggle=on=>{$('editor').hidden=!on;$('editBtn').hidden=on};
+$('editBtn').onclick=()=>{$('rows').replaceChildren();products.forEach(addRow);toggle(true)};
+$('addRow').onclick=()=>addRow({id:rid(),name:'',price:''});
+$('cancel').onclick=()=>toggle(false);
+$('saveMenu').onclick=async()=>{
+  const items=[...$('rows').children].map(r=>{const[n,v]=r.querySelectorAll('input');return{id:r.dataset.id,name:n.value.trim(),price:Math.max(0,Number(v.value)||0)}}).filter(p=>p.name);
+  try{await db.doc('menu/main').set({items});toggle(false);say('บันทึกสินค้าแล้ว')}catch(_){say('บันทึกไม่สำเร็จ')}
+};
+})();
+</script>
+
+</body></html>
